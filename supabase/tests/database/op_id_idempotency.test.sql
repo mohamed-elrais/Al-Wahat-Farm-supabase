@@ -375,16 +375,16 @@ select
 from first_call
 cross join second_call;
 
-select isnt(
+select is(
   (select second_id from op_results where label = 'report_null'),
   (select first_id from op_results where label = 'report_null'),
-  'report_tree_issue keeps legacy non-deduplicating null behavior'
+  'report_tree_issue reuses the active issue bucket without an operation ID'
 );
 
 select is(
   (select count(*)::integer from public.tree_issues where description = 'Legacy null issue report'),
-  2,
-  'null report operation IDs create two issue rows'
+  1,
+  'null report operation IDs keep one active issue row'
 );
 
 insert into op_results (label, first_id, second_id)
@@ -432,8 +432,8 @@ select is(
     from public.tree_issues
     where id = (select first_id from op_results where label = 'report')
   ),
-  'resolved',
-  'review_task replay preserves the original issue transition'
+  'open',
+  'review_task replay preserves detection approval as confirmation'
 );
 
 insert into op_results (label, first_id, second_id)
