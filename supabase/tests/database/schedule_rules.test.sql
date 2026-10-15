@@ -20,7 +20,7 @@ begin
 end;
 $$;
 
-select plan(22);
+select plan(26);
 
 -- ------------------------------------------------------------
 -- Seed: farm, manager, section, two zones (30 + 60 trees), product
@@ -130,11 +130,11 @@ select throws_ok(
     select public.create_operation_plan(
       '51000000-0000-0000-0000-000000000001', 'irrigation',
       'Too long', 'daily', current_date,
-      p_ends_on => current_date + 45)
+      p_ends_on => current_date + 400)
   $sql$,
   '23514',
-  'The end date cannot be more than one month after the start date',
-  'the end date is capped at one month after the start'
+  'The end date cannot be more than one year after the start date',
+  'the end date is capped at one year after the start'
 );
 
 -- ------------------------------------------------------------
@@ -370,11 +370,44 @@ select throws_ok(
   $sql$
     select public.update_operation_plan(
       (select id from _d where key = 'separate'),
-      p_ends_on => current_date + 60)
+      p_ends_on => current_date + 400)
   $sql$,
   '23514',
-  'The end date cannot be more than one month after the start date',
-  'updates also enforce the one-month cap'
+  'The end date cannot be more than one year after the start date',
+  'updates also enforce the one-year cap'
+);
+
+-- Repeat every N (2026-10-15): the shared run-date rule.
+select ok(
+  private.plan_runs_on('weekly', '2026-10-15', '2026-12-31', '{3}', 2::smallint, '2026-10-21')
+  and not private.plan_runs_on('weekly', '2026-10-15', '2026-12-31', '{3}', 2::smallint, '2026-10-28')
+  and private.plan_runs_on('weekly', '2026-10-15', '2026-12-31', '{3}', 2::smallint, '2026-11-04'),
+  'every 2 weeks counts from the week of the first run'
+);
+
+select ok(
+  private.plan_runs_on('weekly', '2026-10-15', '2026-12-31', '{3}', 3::smallint, '2026-11-11')
+  and not private.plan_runs_on('weekly', '2026-10-15', '2026-12-31', '{3}', 3::smallint, '2026-11-04'),
+  'every 3 weeks: one on, two off'
+);
+
+select ok(
+  private.plan_runs_on('daily', '2026-10-15', '2026-12-31', null, 3::smallint, '2026-10-18')
+  and not private.plan_runs_on('daily', '2026-10-15', '2026-12-31', null, 3::smallint, '2026-10-17'),
+  'every 3 days from the start date'
+);
+
+select throws_ok(
+  $sql$
+    select public.create_operation_plan(
+      '51000000-0000-0000-0000-000000000001', 'irrigation',
+      'Every 13 weeks', 'weekly', current_date,
+      p_ends_on => current_date + 7, p_days_of_week => '{1}',
+      p_repeat_every => 13::smallint)
+  $sql$,
+  '23514',
+  'A schedule repeats every 1 to 12 days or weeks',
+  'repeat every is limited to 1-12'
 );
 
 select * from finish();
