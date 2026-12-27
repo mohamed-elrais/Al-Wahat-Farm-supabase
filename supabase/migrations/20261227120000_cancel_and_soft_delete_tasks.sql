@@ -12,8 +12,9 @@
 -- Staging and production share this database. The app versions already out
 -- never call these functions and read the same columns, so they keep working.
 
-alter type public.task_activity_action add value if not exists 'deleted';
-alter type public.task_activity_action add value if not exists 'restored';
+-- History lines use existing actions, because app versions already out
+-- cannot read an action they don't know: a delete is a 'cancelled' line and
+-- a restore a 'commented' line, told apart by metadata.event.
 
 alter table public.tasks
   add column if not exists cancelled_from_status public.task_status,
@@ -495,7 +496,7 @@ declare
 begin
   if new.action::text not in (
     'reviewed_returned', 'completed', 'flagged_for_review',
-    'cancelled', 'restored'
+    'cancelled', 'commented'
   ) then
     return null;
   end if;
@@ -537,7 +538,10 @@ begin
       p_task_id => v_task.id,
       p_dedupe_key => 'task_cancelled:' || new.id
     );
-  elsif new.action::text = 'restored' then
+  elsif new.action::text = 'commented' then
+    if new.metadata ->> 'event' is distinct from 'restored' then
+      return null;
+    end if;
     perform private.notify(
       private.task_assignee_ids(v_task.id),
       v_task.farm_id,
@@ -653,7 +657,7 @@ begin
     task_id, actor_profile_id, action, old_status, new_status, note, metadata
   ) values (
     p_task_id, p_actor_id, 'cancelled', v_task.status, 'cancelled', p_reason,
-    jsonb_build_object('silent', p_silent)
+    jsonb_build_object('event', 'cancelled', 'silent', p_silent)
   );
 end;
 $$;
@@ -863,9 +867,10 @@ begin
       and push_due_at is not null;
 
     insert into public.task_activity_log (
-      task_id, actor_profile_id, action, old_status, new_status, note
+      task_id, actor_profile_id, action, old_status, new_status, note, metadata
     ) values (
-      v_task.id, v_actor_id, 'deleted', 'cancelled', 'cancelled', v_reason
+      v_task.id, v_actor_id, 'cancelled', 'cancelled', 'cancelled', v_reason,
+      jsonb_build_object('event', 'deleted', 'silent', true)
     );
 
     v_count := v_count + 1;
@@ -1030,10 +1035,11 @@ begin
     and stopped_reason = 'cancelled';
 
   insert into public.task_activity_log (
-    task_id, actor_profile_id, action, old_status, new_status, metadata
+    task_id, actor_profile_id, action, old_status, new_status, note, metadata
   ) values (
-    p_task_id, v_actor_id, 'restored', 'cancelled', v_status,
+    p_task_id, v_actor_id, 'commented', 'cancelled', v_status, 'Task restored',
     jsonb_build_object(
+      'event', 'restored',
       'was_deleted', v_task.deleted_at is not null,
       'issues_not_restored', v_not_reclaimed
     )

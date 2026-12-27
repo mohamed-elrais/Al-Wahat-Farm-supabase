@@ -21,7 +21,7 @@ begin
 end;
 $$;
 
-select plan(52);
+select plan(53);
 
 -- ------------------------------------------------------------
 -- Seed: farm A with an owner (..01), an engineer (..02), a worker (..03)
@@ -181,6 +181,8 @@ select is(
   (select count(*)::int from public.task_activity_log
    where task_id = (select id from _t where key = 'one') and action = 'cancelled'),
   1, 'one cancelled line in the history');
+
+
 select is(
   (select count(*)::int from public.notifications
    where task_id = (select id from _t where key = 'one') and kind = 'task_cancelled'
@@ -242,7 +244,8 @@ select is(
   'Made by mistake', 'a deleted task keeps the reason as its cancel reason');
 select is(
   (select count(*)::int from public.task_activity_log
-   where task_id in (select id from _t where key in ('one', 'two')) and action = 'deleted'),
+   where task_id in (select id from _t where key in ('one', 'two'))
+     and action = 'cancelled' and metadata ->> 'event' = 'deleted'),
   2, 'a deleted line for each task');
 
 -- 24-27: nobody else can read the deleted tasks
@@ -474,6 +477,15 @@ reset role;
 select is(
   (select count(*)::int from public.tasks where id in (select id from _t)),
   7, 'every task row is still there');
+
+-- 53: only actions that app versions already out can read
+select is(
+  (select count(*)::int from public.task_activity_log
+   where task_id in (select id from _t) and action::text not in (
+     'created', 'assigned', 'unassigned', 'started', 'completed',
+     'flagged_for_review', 'reviewed_approved', 'reviewed_returned',
+     'commented', 'cancelled', 'photo_added')),
+  0, 'no history action the current app cannot read');
 
 select * from finish();
 
