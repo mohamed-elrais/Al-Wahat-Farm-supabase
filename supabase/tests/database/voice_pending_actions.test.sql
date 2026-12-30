@@ -36,7 +36,7 @@ begin
 end;
 $$;
 
-select plan(22);
+select plan(23);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password,
@@ -130,6 +130,12 @@ select throws_ok(
        '[{"tool":"delete_task","args":{},"summary":"x"}]'::jsonb, 120) $$,
   '23514', null,
   'only the day-one change tools can be offered'
+);
+
+select lives_ok(
+  $$ select public.voice_offer_actions((select id from t_ids where k = 'log'),
+       '[{"tool":"create_operation_plan","args":{"operationType":"irrigation","title":"TEST ري"},"summary":"هعمل جدول ري. موافق؟"}]'::jsonb, 120) $$,
+  'a watering schedule can be offered'
 );
 
 select throws_ok(
